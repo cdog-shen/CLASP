@@ -1,6 +1,6 @@
 # 子系统直连 + 回源鉴权改造方案
 
-> 状态：已实施（2026-08-28；2026-12-17 完成子系统级权限、RESTful 方法与 service 中间层移除；2026-12-18 完成 Watchman 管理面独立授权，旧转发链路待下线）
+> 状态：已实施（2026-08-28；2026-12-17 完成子系统级权限、RESTful 方法与 service 中间层移除；2026-12-18 完成 Watchman 管理面独立授权；2026-12-20 完成 master HTTPS/CA 配置，旧转发链路待下线）
 > 决策记录：不做权限缓存，每次请求由子系统向 watchman 回源鉴权；
 > `access_table.subsys_id` 直接关联 `subsystem_table.id`，path 不参与子系统授权；
 > Watchman 管理 API 使用本地独立授权，不把自身注册为子系统
@@ -113,9 +113,11 @@
      校验本机 subsys_uuid 放行（过渡期保留，下线时删除该分支）
 3. 失败按 MailMan 体系返回 401/403；回源网络失败/超时 → 503
 
-配置：watchman 地址复用现有 `master_addr`/`master_port`（refresh_master 同款配置，
-无需新增配置项）；`UserAuthConfig` 另需 `subsys_name`（取 `register_name`）用于回源自证；
-http_client 全局超时连接 3s/整体 5s，超时按 503 处理。
+配置：非 individual subsystem 使用 `[master]` 的 `addr`/`port`/`ssl`/`trust_ca`/`base_path`，
+由共享 `MasterConfig` 同时驱动回源鉴权与 refresh_master；`register_name` 用于回源自证。
+HTTPS 默认校验证书链和主机名，`trust_ca = false` 仅用于受控测试。完整语义见
+`doc/config_design-CN.md`。http_client 全局超时连接 3s/整体 5s，超时按 503 处理。
+cloud-api 在完整重构前保留旧配置与 HTTP 构造入口。
 
 各 crate 接入点：
 
@@ -154,7 +156,8 @@ http_client 全局超时连接 3s/整体 5s，超时按 503 处理。
   用户组与权限链，需关注 PG 连接池容量
 - **权限粒度**：当前为子系统级；path 不参与直连授权，不提供表级、路由级、行级权限
 - **回源通道安全**：verify 接口依赖 subsys_uuid 保密；uuid 泄露 = 可伪造中枢。
-  后续可考虑子系统与 watchman 间 mTLS 或密钥轮换，本期不做
+  `[master]` 已支持 HTTPS 与 CA/主机名校验，生产环境必须保持 `trust_ca = true`；
+  客户端证书 mTLS、私有 CA 文件配置与密钥轮换不在本期范围内
 - **token 撤销实时性**：回源模式天然支持（token 表删除即生效），优于缓存方案
 
 ## 8. 条件编译：`individual` 独立运行模式
@@ -182,8 +185,8 @@ cargo build -p cmdb-sqlx-dyn --features individual     # SQLx 独立模式：无
   （回源分支 / uuid 分支二选一编译）
 - `refresh_master` 端点与主关注册逻辑在 individual 模式下无意义，
   `config/app.rs` 中对应路由同样用 cfg 门控裁掉
-- 配置：`individual` 模式下 `master_addr`/`master_port` 允许缺省（config 加载
-  对这两个字段在该 feature 下放行）
+- 配置：`individual` 模式下整个 `[master]` 表允许缺省，配置加载与中间件构造均通过
+  cfg 门控跳过 master 读取
 - CI/验证矩阵：每个子系统 crate 都要覆盖 `--features individual` 与默认两种组合的
   `cargo check`（根 Makefile 或 build 脚本增加 `check --workspace --features individual`
   的等价命令；注意 workspace 级 feature 需用 `-p` 逐 crate 指定）
@@ -222,9 +225,9 @@ cargo build -p cmdb-sqlx-dyn --features individual     # SQLx 独立模式：无
   MailManErr 序列化 JSON，与各 crate 原中间件一致。
 - **feature 接线细节**：share-lib 侧 `individual = ["web"]`；子系统侧
   `individual = ["share-lib/individual"]`；非 individual 且未开 `http` feature 时
-  `compile_error!` 直接拒绝编译。`individual` 模式下 `UserAuthConfig` 的
-  `master_addr`/`master_port` 字段编译期裁掉、不参与中间件构造；各 crate config 加载
-  对这两个配置项的读取未统一做 cfg 门控（存量仍按模板原样读取）。
+  `compile_error!` 直接拒绝编译。`individual` 模式下旧 `UserAuthConfig` 的
+  `master_addr`/`master_port` 字段编译期裁掉，新 `MasterConfig` 也不会被读取；
+  cloud-api 暂时通过旧入口保持 HTTP 回源，其余 subsystem 使用 `new_with_master`。
 - **file-agent 启用鉴权**：原先中间件整体注释（无鉴权裸奔），本次接入 share-lib
   中间件后启用，属设计内项的落实。
 - **refresh_master 路由统一**：cloud-api / jc-commander 已从 `/api/refresh_master`

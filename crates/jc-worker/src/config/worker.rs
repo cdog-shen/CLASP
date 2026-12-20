@@ -7,7 +7,8 @@ use std::{
 
 use once_cell::sync::Lazy;
 use share_lib::{
-    cfg_reader::read_config, data_structure::MailManErr, jc_protocol::DEFAULT_MAX_FRAME_BYTES,
+    cfg_reader::read_config, config::master::MasterConfig, data_structure::MailManErr,
+    jc_protocol::DEFAULT_MAX_FRAME_BYTES,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +43,7 @@ impl InterpreterConfig {
 pub struct AllConfigs {
     pub log_path: String,
     pub log_level: String,
+    pub clear_on_start: bool,
     pub node_id: String,
     pub tags: BTreeSet<String>,
     pub script_dir: PathBuf,
@@ -58,8 +60,7 @@ pub struct AllConfigs {
     pub management_listen_addr: String,
     pub management_port: u16,
     pub management_url: String,
-    pub master_addr: String,
-    pub master_port: u16,
+    pub master: MasterConfig,
     pub register_name: String,
     pub mq_str: String,
     pub mq_queue_prefix: String,
@@ -71,6 +72,7 @@ impl AllConfigs {
         Self {
             log_path: "log/worker.log".to_owned(),
             log_level: "INFO".to_owned(),
+            clear_on_start: false,
             node_id: String::new(),
             tags: BTreeSet::new(),
             script_dir: PathBuf::from("script"),
@@ -87,8 +89,7 @@ impl AllConfigs {
             management_listen_addr: "127.0.0.1".to_owned(),
             management_port: 9007,
             management_url: "http://127.0.0.1:9007".to_owned(),
-            master_addr: "127.0.0.1".to_owned(),
-            master_port: 8000,
+            master: MasterConfig::default(),
             register_name: "jc-worker".to_owned(),
             mq_str: String::new(),
             mq_queue_prefix: "job_center".to_owned(),
@@ -99,87 +100,83 @@ impl AllConfigs {
     pub fn reload(&mut self) -> Result<(), MailManErr<'static, String>> {
         let config = read_config(&mut CONFIG_FILE_HANDLE.lock().unwrap())?;
         let mut next = Self::new();
-        let server = &config["server_config"];
-        next.log_path = required_string(server, "log_path")?.to_owned();
-        next.log_level = required_string(server, "log_level")?.to_owned();
-        next.node_id = required_string(server, "node_id")?.to_owned();
+        let log = &config["log"];
+        next.log_path = required_string(log, "path")?.to_owned();
+        next.log_level = required_string(log, "level")?.to_owned();
+        next.clear_on_start = log["clear_on_start"].as_bool().unwrap_or(false);
+        let worker = &config["worker"];
+        next.node_id = required_string(worker, "node_id")?.to_owned();
         if next.node_id.trim().is_empty() {
-            return Err(config_error("server_config:node_id must not be empty"));
+            return Err(config_error("worker:node_id must not be empty"));
         }
-        next.tags = server["tags"]
+        next.tags = worker["tags"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(serde_json::Value::as_str)
             .map(str::to_owned)
             .collect();
-        if let Some(value) = server["script_dir"].as_str() {
+        if let Some(value) = worker["script_dir"].as_str() {
             next.script_dir = PathBuf::from(value);
         }
-        if let Some(value) = server["executor_path"].as_str() {
+        if let Some(value) = worker["executor_path"].as_str() {
             next.executor_path = value.to_owned();
         }
-        if let Some(value) = server["executor_config"].as_str() {
+        if let Some(value) = worker["executor_config"].as_str() {
             next.executor_config = PathBuf::from(value);
         }
-        if let Some(value) = server["runtime_dir"].as_str() {
+        if let Some(value) = worker["runtime_dir"].as_str() {
             next.runtime_dir = PathBuf::from(value);
         }
         next.max_frame_bytes =
-            optional_u64(server, "max_frame_bytes", next.max_frame_bytes as u64)?
+            optional_u64(worker, "max_frame_bytes", next.max_frame_bytes as u64)?
                 .try_into()
-                .map_err(|_| config_error("server_config:max_frame_bytes is too large"))?;
+                .map_err(|_| config_error("worker:max_frame_bytes is too large"))?;
         next.executor_startup_timeout_ms = optional_u64(
-            server,
+            worker,
             "executor_startup_timeout_ms",
             next.executor_startup_timeout_ms,
         )?;
         next.executor_dispatch_timeout_ms = optional_u64(
-            server,
+            worker,
             "executor_dispatch_timeout_ms",
             next.executor_dispatch_timeout_ms,
         )?;
         next.executor_shutdown_timeout_ms = optional_u64(
-            server,
+            worker,
             "executor_shutdown_timeout_ms",
             next.executor_shutdown_timeout_ms,
         )?;
         next.executor_restart_backoff_ms = optional_u64(
-            server,
+            worker,
             "executor_restart_backoff_ms",
             next.executor_restart_backoff_ms,
         )?;
         next.max_tasks_per_executor = optional_u64(
-            server,
+            worker,
             "max_tasks_per_executor",
             next.max_tasks_per_executor,
         )?;
         next.heartbeat_interval_ms =
-            optional_u64(server, "heartbeat_interval_ms", next.heartbeat_interval_ms)?;
-        if let Some(value) = server["management_listen_addr"].as_str() {
+            optional_u64(worker, "heartbeat_interval_ms", next.heartbeat_interval_ms)?;
+        let service = &config["service"];
+        if let Some(value) = service["addr"].as_str() {
             next.management_listen_addr = value.to_owned();
         }
-        if let Some(value) = server["management_port"].as_u64()
+        if let Some(value) = service["port"].as_u64()
             && let Ok(port) = u16::try_from(value)
         {
             next.management_port = port;
         }
-        if let Some(value) = server["management_url"].as_str() {
+        if let Some(value) = service["url"].as_str() {
             next.management_url = value.to_owned();
         }
-        if let Some(value) = server["master_addr"].as_str() {
-            next.master_addr = value.to_owned();
-        }
-        if let Some(value) = server["master_port"].as_u64()
-            && let Ok(port) = u16::try_from(value)
-        {
-            next.master_port = port;
-        }
-        if let Some(value) = server["register_name"].as_str() {
+        if let Some(value) = service["register_name"].as_str() {
             next.register_name = value.to_owned();
         }
-        next.mq_str = required_string(&config["mq_config"], "mq_str")?.to_owned();
-        if let Some(value) = config["mq_config"]["queue_prefix"].as_str() {
+        next.master = MasterConfig::from_value(config.get("master"))?;
+        next.mq_str = required_string(&config["mq"], "connect_string")?.to_owned();
+        if let Some(value) = config["mq"]["queue_prefix"].as_str() {
             next.mq_queue_prefix = value.to_owned();
         }
         next.interpreters = parse_interpreters(&config)?;

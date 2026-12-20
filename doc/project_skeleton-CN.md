@@ -22,7 +22,7 @@ src/
 
 ### main.rs 启动链
 
-`main()` 的启动顺序是固定的，必须依次执行：加载配置 → `init_logger` → 建数据库连接池（Diesel r2d2 或 SQLx PgPool）→ 启动 `HttpServer`。参考 `crates/watchman/src/main.rs`：
+`main()` 的启动顺序是固定的，必须依次执行：加载配置 → `init_logger_with_clear` → 建数据库连接池（Diesel r2d2 或 SQLx PgPool）→ 启动 `HttpServer`。参考 `crates/watchman/src/main.rs`：
 
 ```rust
 // reload config
@@ -36,9 +36,10 @@ match server::GLOBAL_CONFIG.write().unwrap().reload() {
 }
 
 // init logger
-logger::init_logger(
+logger::init_logger_with_clear(
     &server::GLOBAL_CONFIG.read().unwrap().log_path,
     &server::GLOBAL_CONFIG.read().unwrap().log_level,
+    server::GLOBAL_CONFIG.read().unwrap().clear_on_start,
 );
 
 // init postgres connection pool
@@ -141,12 +142,13 @@ middleware、调度器等组件横切在 `api` → `service` → `model` 三层�
 - **鉴权 middleware**：属三层之外的横切层，不得承载业务编排。子系统鉴权中间件已统一收敛进
   share-lib，唯一来源为 `crates/share-lib/src/middleware/user_auth.rs`（`UserAuth`/`UserAuthConfig`，
   feature `web` + `http`），语义如下：
-  - **配置来源与公开路由**：share-lib 不持有各 crate 的 `GLOBAL_CONFIG`，由调用方在 `config/app.rs`
-    构造 `UserAuthConfig` 时注入——`master_addr`/`master_port`（回源地址，复用
-    refresh_master 同款配置，individual 模式下字段裁掉）与本机 `subsys_uuid`；公开端点直接注册在
-    中间件外，中间件仅额外放行 OPTIONS 预检；
+  - **配置来源与公开路由**：share-lib 不持有各 crate 的 `GLOBAL_CONFIG`。非 individual
+    subsystem 在 `config/app.rs` 通过 `UserAuth::new_with_master` 注入共享 `MasterConfig`
+    （`[master]` 的 `addr`/`port`/`ssl`/`trust_ca`/`base_path`）、`register_name` 与本机
+    `subsys_uuid`；refresh_master 复用同一配置。cloud-api 暂保留旧 `UserAuthConfig`
+    构造入口。公开端点直接注册在中间件外，中间件仅额外放行 OPTIONS 预检；
   - **Bearer/uuid 双分支**（按 `Authorization` header scheme，大小写不敏感）：
-    `Bearer <jwt>` 为用户直连新链路——向 watchman `POST /api/auth/verify` 回源鉴权
+    `Bearer <jwt>` 为用户直连新链路——向 watchman `POST {master.base_path}/auth/verify` 回源鉴权
     （回源自证携带本机 uuid），401/403 原样映射，网络失败/超时及其余非 2xx 按 503，
     通过后把 `uid`（i32）写入 request extensions 放行；`uuid <subsys_uuid>` 为 watchman
     转发旧链路——与本机配置比对即放行（过渡期保留，旧链路下线时删除该分支）；

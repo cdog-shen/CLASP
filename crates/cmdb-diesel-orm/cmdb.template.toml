@@ -1,13 +1,13 @@
-[server_config]
-log_path = "logs/cmdb.log"
-log_level = "INFO"
-clear_log = "True"
-listen_addr = "127.0.0.1"
-listen_port = 9001
+[log]
+path = "logs/cmdb.log"
+level = "INFO"
+clear_on_start = true
+
+[service]
+addr = "127.0.0.1"
+port = 9001
 workers = 2
 uuid = "xxx"
-master_addr = "127.0.0.1"
-master_port = 8000
 register_name = "cmdb"
 allowed_origin_list = ["http://localhost:3000", "http://127.0.0.1:3000"]
 # CORS 允许的请求方法（覆盖全仓库路由实际用到的方法 + OPTIONS 预检）
@@ -15,5 +15,12 @@ allowed_methods = ["GET", "POST", "PATCH", "DELETE", "PUT", "OPTIONS"]
 # CORS 允许的请求头（实际请求只用到这两个）
 allowed_headers = ["Content-Type", "Authorization"]
 
-[db_config]
-db_str = "postgres://postgres:password@localhost:5432/watch_man"
+[master]
+addr = "localhost"
+port = 8000
+ssl = true
+trust_ca = true
+base_path = "/api"
+
+[db]
+connect_string = "postgres://postgres:password@localhost:5432/watch_man"

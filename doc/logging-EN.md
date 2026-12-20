@@ -11,10 +11,10 @@ casual `println!` calls.
 ## Logging Facility
 
 The facade is the `log` crate; the implementation is share-lib's own `ShareLogger`
-(`crates/share-lib/src/logger.rs`). It holds an `Arc<Mutex<File>>` and appends to the log
-file, while also printing each line synchronously to the console via `println!`.
-Every line is formatted as `{rfc3339 timestamp} - {LEVEL} - {target} - {msg}`
-(`crates/share-lib/src/logger.rs:53`).
+(`crates/share-lib/src/logger.rs`). It holds an `Arc<Mutex<File>>`, truncating or
+appending at startup according to `clear_on_start`, while also printing each line
+synchronously to the console via `println!`. Every line is formatted as
+`{rfc3339 timestamp} - {LEVEL} - {target} - {msg}`.
 
 Business code must use the macros exported by share-lib; using `println!`/`eprintln!`
 for business logging is forbidden:
@@ -49,24 +49,26 @@ println!("user {} login ok", username); // bypasses level control, no levelled f
 
 ## Initialization
 
-Every binary crate must call `logger::init_logger(log_path, log_level)` at the top of
-`main`, right after the configuration has been loaded. Both arguments come from
-`GLOBAL_CONFIG`. Internally, `init_logger` performs `log::set_boxed_logger` and
-`log::set_max_level`; it may only be called once (a second call panics).
-See `crates/watchman/src/main.rs:44-48`:
+Every binary using the current configuration must call
+`logger::init_logger_with_clear(log_path, log_level, clear_on_start)` at the top of
+`main`, right after loading `GLOBAL_CONFIG`. The function performs
+`log::set_boxed_logger` and `log::set_max_level`; it may only be called once (a
+second call panics). cloud-api temporarily retains the append-only `init_logger`
+entry point. See `crates/watchman/src/main.rs`:
 
 ```rust
 // crates/watchman/src/main.rs
 // init logger
-logger::init_logger(
+logger::init_logger_with_clear(
     &server::GLOBAL_CONFIG.read().unwrap().log_path,
     &server::GLOBAL_CONFIG.read().unwrap().log_level,
+    server::GLOBAL_CONFIG.read().unwrap().clear_on_start,
 );
 ```
 
-`log_path` and `log_level` are configured in each crate's `*.template.toml`.
-Valid `log_level` values are `ERROR` / `WARN` / `INFO` / `DEBUG` (any other value
-falls back to `Trace`; see `crates/share-lib/src/logger.rs:24-30`).
+`[log].path`, `[log].level`, and `[log].clear_on_start` are configured in each
+crate's `*.template.toml`. Valid levels are `ERROR` / `WARN` / `INFO` / `DEBUG`;
+any other value falls back to `Trace`.
 
 ## Level Conventions
 

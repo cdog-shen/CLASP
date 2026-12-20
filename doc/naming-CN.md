@@ -118,16 +118,16 @@ pub struct UserOutputStream {
 ## 配置键命名
 
 `*.template.toml` 中的配置键必须使用 snake_case，如
-`crates/watchman/watchman.template.toml` 中的 `log_path`、`listen_addr`、
-`listen_port`、`allowed_origin_list`。分组使用 `[xxx_config]` 形式
-（`[server_config]`、`[db_config]`）。新增配置键禁止用 kebab-case 或驼峰。
+`crates/watchman/watchman.template.toml` 中的 `path`、`level`、`addr`、
+`port`、`allowed_origin_list`。分组按职责使用 `[log]`、`[service]`、`[master]`、
+`[db]`、`[mq]`、`[ldap]` 等名称。新增配置键禁止用 kebab-case 或驼峰。完整设计与 cloud-api 临时例外见 `doc/config_design-CN.md`。
 
 ✅
 
 ```toml
-[server_config]
-listen_addr = "0.0.0.0"
-listen_port = 8000
+[service]
+addr = "0.0.0.0"
+port = 8000
 ```
 
 ❌ `listenAddr`、`listen-addr`

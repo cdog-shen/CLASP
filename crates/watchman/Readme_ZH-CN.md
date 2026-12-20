@@ -193,26 +193,23 @@ Watchman 管理 API 使用独立的 `WatchmanPermissionCheck`：通过本地 JWT
 配置文件名为 `watchman.toml`.
 
 ```toml
-# 服务配置
-[server_config]
-# 日志配置
-log_path = "log/watchman.log"
-log_level = "DEBUG"    
-clear_log = "True"
-# 服务参数
-listen_addr = "0.0.0.0"
-listen_port = 8000
+[log]
+path = "log/watchman.log"
+level = "DEBUG"
+clear_on_start = true
+
+[service]
+addr = "0.0.0.0"
+port = 8000
 workers = 2
-# CORS
 allowed_origin_list = ["http://localhost:3000", "http://127.0.0.1:3000"]
-# JWT secret
 secret_key_path = "key/jwt_secret.key"
-# 数据库配置
-[db_config]
-db_str = "postgres://postgres:password@localhost:5432/watch_man"
+
+[db]
+connect_string = "postgres://postgres:password@localhost:5432/watch_man"
 
 # 可选：仅 LDAP 用户登录时需要；缺失时默认 enabled = false
-[ldap_config]
+[ldap]
 enabled = false
 url = "ldaps://ldap.example.com:636"
 starttls = false

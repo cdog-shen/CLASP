@@ -2,7 +2,7 @@
 //!
 //! 认证链路（按 `Authorization` header 的 scheme 区分，大小写不敏感）：
 //! - `Bearer <jwt>`：用户直连新链路。把用户 JWT 原样作为 `Authorization` 转发给 watchman
-//!   `POST /api/auth/verify` 回源鉴权（body 携带子系统身份与请求 `method`），
+//!   `POST {master.base_path}/auth/verify` 回源鉴权（body 携带子系统身份与请求 `method`），
 //!   通过后把 `uid`（i32）写入 request extensions 放行；回源 401/403 原样映射，
 //!   网络失败/超时按 503 处理（需 feature `http`，individual 模式下整段编译期裁掉）
 //! - `uuid <uuid>`：watchman 转发旧链路。与本机 `subsys_uuid` 比对，一致放行
@@ -24,6 +24,8 @@ use actix_web::{
 };
 use futures::future::{LocalBoxFuture, Ready, ok};
 
+#[cfg(not(feature = "individual"))]
+use crate::config::master::MasterConfig;
 use crate::data_structure::MailManErr;
 
 // 非 individual 模式下回源鉴权依赖 http_client（feature `http`），缺了直接拒绝编译
@@ -69,12 +71,36 @@ fn mme_into_response<B>(
 /// 子系统统一鉴权中间件（Transform 入口）
 pub struct UserAuth {
     config: Arc<UserAuthConfig>,
+    #[cfg(not(feature = "individual"))]
+    master: MasterConfig,
 }
 
 impl UserAuth {
     pub fn new(config: UserAuthConfig) -> Self {
+        #[cfg(not(feature = "individual"))]
+        let master = MasterConfig {
+            addr: config.master_addr.clone(),
+            port: config.master_port,
+            ..MasterConfig::default()
+        };
         UserAuth {
             config: Arc::new(config),
+            #[cfg(not(feature = "individual"))]
+            master,
+        }
+    }
+
+    #[cfg(not(feature = "individual"))]
+    pub fn new_with_master(master: MasterConfig, subsys_name: String, subsys_uuid: String) -> Self {
+        let config = UserAuthConfig {
+            master_addr: master.addr.clone(),
+            master_port: master.port,
+            subsys_name,
+            subsys_uuid,
+        };
+        UserAuth {
+            config: Arc::new(config),
+            master,
         }
     }
 }
@@ -95,6 +121,8 @@ where
         ok(UserAuthMiddleware {
             service: Rc::new(service),
             config: self.config.clone(),
+            #[cfg(not(feature = "individual"))]
+            master: self.master.clone(),
         })
     }
 }
@@ -103,6 +131,8 @@ where
 pub struct UserAuthMiddleware<S> {
     service: Rc<S>,
     config: Arc<UserAuthConfig>,
+    #[cfg(not(feature = "individual"))]
+    master: MasterConfig,
 }
 
 impl<S, B> Service<ServiceRequest> for UserAuthMiddleware<S>
@@ -120,6 +150,8 @@ where
     fn call(&self, req: ServiceRequest) -> Self::Future {
         let svc = self.service.clone();
         let config = self.config.clone();
+        #[cfg(not(feature = "individual"))]
+        let master = self.master.clone();
 
         // 1. OPTIONS 预检直接放行
         if *req.method() == Method::OPTIONS {
@@ -172,15 +204,13 @@ where
             });
         }
 
-        // 4. Bearer 新链路：回源 watchman /api/auth/verify（individual 模式裁掉）
+        // 4. Bearer 新链路：回源 watchman {base_path}/auth/verify（individual 模式裁掉）
         #[cfg(all(feature = "http", not(feature = "individual")))]
         if scheme == "bearer" {
             let path = req.path().to_owned();
             let method = req.method().clone();
-            let url = format!(
-                "http://{}:{}/api/auth/verify",
-                config.master_addr, config.master_port
-            );
+            let url = format!("{}/auth/verify", master.base_url());
+            let trust_ca = master.trust_ca;
             // 回源：把用户的 JWT 原样作为 Authorization 转发给 watchman（由其 JwtAuth 验签）
             let headers = vec![("authorization".to_owned(), format!("Bearer {credential}"))];
             // path 仅为兼容旧版 watchman 保留；权限由子系统 ID 与 method 决定
@@ -194,11 +224,12 @@ where
             return Box::pin(async move {
                 // ureq 为同步阻塞实现，回源调用丢到 blocking 线程池，避免卡住 actix worker
                 let verify_res = actix_web::web::block(move || {
-                    crate::infrastructure::http_client::post_json_with_status(
+                    crate::infrastructure::http_client::post_json_with_status_and_tls(
                         &url,
                         &headers,
                         &[],
                         &body,
+                        trust_ca,
                     )
                 })
                 .await;

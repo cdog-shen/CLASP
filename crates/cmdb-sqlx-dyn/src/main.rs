@@ -27,9 +27,10 @@ async fn main() -> std::io::Result<()> {
         }
     }
 
-    logger::init_logger(
+    logger::init_logger_with_clear(
         &server::GLOBAL_CONFIG.read().unwrap().log_path,
         &server::GLOBAL_CONFIG.read().unwrap().log_level,
+        server::GLOBAL_CONFIG.read().unwrap().clear_on_start,
     );
 
     log_info!("DB Pool init");
@@ -52,7 +53,7 @@ async fn main() -> std::io::Result<()> {
         .map(|method| {
             method
                 .parse()
-                .expect("invalid HTTP method in server_config:allowed_methods")
+                .expect("invalid HTTP method in service:allowed_methods")
         })
         .collect();
     let allowed_headers: Vec<http::header::HeaderName> = server::GLOBAL_CONFIG
@@ -62,7 +63,7 @@ async fn main() -> std::io::Result<()> {
         .iter()
         .map(|header| {
             http::header::HeaderName::from_bytes(header.as_bytes())
-                .expect("invalid header name in server_config:allowed_headers")
+                .expect("invalid header name in service:allowed_headers")
         })
         .collect();
     let app_url = format!(

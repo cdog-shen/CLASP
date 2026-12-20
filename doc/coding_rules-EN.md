@@ -185,7 +185,7 @@ legacy status pending convergence, not examples to follow:
   `access_service.rs`, among others. This is legacy debt to be gradually converted
   to `MailManErr` returns; new code must not copy this pattern.
 - **Per-field `expect` in `config/server.rs`**: e.g.
-  `.expect("Config path server_config:log_path (string) not found")` in
+  `.expect("Config path log:path (string) not found")` in
   `crates/watchman/src/config/server.rs`. Because `reload()` serves both startup
   and the `/api/reload` hot-reload endpoint (a request path), it does not strictly
   fit the boundary in section 3; it is a pending item and stays as-is for now.

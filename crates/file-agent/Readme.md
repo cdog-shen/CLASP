@@ -20,17 +20,24 @@ The executor does **not** connect to the database directly.
 Configuration file name: `file_agent.toml`
 
 ```toml
-[server_config]
-log_path = "log/fileagent.log"
-log_level = "DEBUG"
-clear_log = "True"
-listen_addr = "0.0.0.0"
-listen_port = 9004
-register_name = "file-agent"
-master_addr = "127.0.0.1"
-master_port = 8000
+[log]
+path = "log/fileagent.log"
+level = "DEBUG"
+clear_on_start = true
+
+[service]
+addr = "0.0.0.0"
+port = 9004
 workers = 8
+register_name = "file-agent"
 allowed_origin_list = ["http://localhost:3000", "http://127.0.0.1:3000"]
 root = "./"
 file_size_limit = 0
+
+[master]
+addr = "localhost"
+port = 8000
+ssl = true
+trust_ca = true
+base_path = "/api"
 ```

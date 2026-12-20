@@ -12,7 +12,7 @@ async fn main() {
         panic!("worker config load failed: {error:?}");
     }
     let config = Arc::new(GLOBAL_CONFIG.read().unwrap().clone());
-    logger::init_logger(&config.log_path, &config.log_level);
+    logger::init_logger_with_clear(&config.log_path, &config.log_level, config.clear_on_start);
     let pools = match ExecutorPools::start(config.clone()).await {
         Ok(pools) => Arc::new(pools),
         Err(error) => panic!("executor pool startup failed: {error}"),

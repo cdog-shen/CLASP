@@ -13,14 +13,19 @@ pub struct ShareLogger {
 
 impl ShareLogger {
     pub fn new(log_file: &str, log_level: &str) -> Self {
-        // open the log file
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log_file)
-            .expect("Unable to open log file");
+        Self::new_with_clear(log_file, log_level, false)
+    }
 
-        // trans log level config into Level const
+    pub fn new_with_clear(log_file: &str, log_level: &str, clear_on_start: bool) -> Self {
+        let mut options = OpenOptions::new();
+        options.create(true);
+        if clear_on_start {
+            options.write(true).truncate(true);
+        } else {
+            options.append(true);
+        }
+        let file = options.open(log_file).expect("Unable to open log file");
+
         let level = match log_level.to_uppercase().as_str() {
             "ERROR" => Level::Error,
             "WARN" => Level::Warn,
@@ -72,7 +77,11 @@ impl Log for ShareLogger {
 
 // logger init
 pub fn init_logger(log_path: &str, log_level_str: &str) {
-    let logger_obj = ShareLogger::new(log_path, log_level_str);
+    init_logger_with_clear(log_path, log_level_str, false);
+}
+
+pub fn init_logger_with_clear(log_path: &str, log_level_str: &str, clear_on_start: bool) {
+    let logger_obj = ShareLogger::new_with_clear(log_path, log_level_str, clear_on_start);
     log::set_boxed_logger(Box::new(logger_obj)).unwrap();
     log::set_max_level(LevelFilter::from_str(log_level_str).unwrap_or(LevelFilter::Info));
 }

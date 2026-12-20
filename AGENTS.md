@@ -149,3 +149,4 @@ npm --prefix web run build
 - `doc/logging-CN.md` — 日志规范
 - `doc/comments-CN.md` — 注释规范
 - `doc/naming-CN.md` — 命名规范
+- `doc/config_design-CN.md` — 配置结构与 Master TLS 设计

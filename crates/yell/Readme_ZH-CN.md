@@ -151,26 +151,28 @@ yell 是 C.L.A.S.P.（Composable Logic Automation with Scriptable Plugins）项�
 主要配置项:
 
 ```toml
-[server_config]
-# 日志配置
-log_path = "logs/yell.log"
-log_level = "INFO"
-clear_log = "True"
-# 服务参数
-listen_addr = "127.0.0.1"
-listen_port = 9005
+[log]
+path = "logs/yell.log"
+level = "INFO"
+clear_on_start = true
+
+[service]
+addr = "127.0.0.1"
+port = 9005
 workers = 1
-# 实例注册信息 (上报给 watchman)
 uuid = "550e8400-e29b-41d4-a716-446655440000"
 register_name = "yell"
-master_addr = "127.0.0.1"
-master_port = 8000
-# CORS
 allowed_origin_list = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
-# 数据库配置
-[db_config]
-db_str = "postgres://postgres:password@localhost:5432/yell"
+[master]
+addr = "localhost"
+port = 8000
+ssl = true
+trust_ca = true
+base_path = "/api"
+
+[db]
+connect_string = "postgres://postgres:password@localhost:5432/yell"
 ```
 
 ### 数据库迁移

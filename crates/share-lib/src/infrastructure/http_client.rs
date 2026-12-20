@@ -16,14 +16,29 @@ use crate::data_structure::MailManErr;
 /// 全局 HTTP Agent：连接超时 3s、整体超时 5s；
 /// 关闭“非 2xx 转 Error”（`http_status_as_error(false)`），
 /// 状态码改由核心函数统一处理，避免结构化信息丢失
-static HTTP_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+static HTTP_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| build_agent(true));
+static UNVERIFIED_HTTP_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| build_agent(false));
+
+fn build_agent(trust_ca: bool) -> ureq::Agent {
+    let tls_config = ureq::tls::TlsConfig::builder()
+        .disable_verification(!trust_ca)
+        .build();
     let config = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(3)))
         .timeout_global(Some(Duration::from_secs(5)))
         .http_status_as_error(false)
+        .tls_config(tls_config)
         .build();
     ureq::Agent::new_with_config(config)
-});
+}
+
+fn agent(trust_ca: bool) -> &'static ureq::Agent {
+    if trust_ca {
+        &HTTP_AGENT
+    } else {
+        &UNVERIFIED_HTTP_AGENT
+    }
+}
 
 /// GET 请求，返回响应体文本
 pub fn get(
@@ -31,7 +46,16 @@ pub fn get(
     headers: &[(String, String)],
     query: &[(String, String)],
 ) -> Result<String, MailManErr<'static, String>> {
-    let mut req = HTTP_AGENT.get(url);
+    get_with_tls(url, headers, query, true)
+}
+
+pub fn get_with_tls(
+    url: &str,
+    headers: &[(String, String)],
+    query: &[(String, String)],
+    trust_ca: bool,
+) -> Result<String, MailManErr<'static, String>> {
+    let mut req = agent(trust_ca).get(url);
     for (key, value) in headers {
         req = req.header(key, value);
     }
@@ -64,7 +88,17 @@ pub fn post_json(
     query: &[(String, String)],
     body: &serde_json::Value,
 ) -> Result<String, MailManErr<'static, String>> {
-    let mut req = HTTP_AGENT.post(url);
+    post_json_with_tls(url, headers, query, body, true)
+}
+
+pub fn post_json_with_tls(
+    url: &str,
+    headers: &[(String, String)],
+    query: &[(String, String)],
+    body: &serde_json::Value,
+    trust_ca: bool,
+) -> Result<String, MailManErr<'static, String>> {
+    let mut req = agent(trust_ca).post(url);
     for (key, value) in headers {
         req = req.header(key, value);
     }
@@ -84,7 +118,17 @@ pub fn post_json_with_status(
     query: &[(String, String)],
     body: &serde_json::Value,
 ) -> Result<(u16, String), MailManErr<'static, String>> {
-    let mut req = HTTP_AGENT.post(url);
+    post_json_with_status_and_tls(url, headers, query, body, true)
+}
+
+pub fn post_json_with_status_and_tls(
+    url: &str,
+    headers: &[(String, String)],
+    query: &[(String, String)],
+    body: &serde_json::Value,
+    trust_ca: bool,
+) -> Result<(u16, String), MailManErr<'static, String>> {
+    let mut req = agent(trust_ca).post(url);
     for (key, value) in headers {
         req = req.header(key, value);
     }

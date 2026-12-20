@@ -45,7 +45,25 @@ Worker 是稳定节点上的 MQ 消费者和 Executor 监督器，不直接加�
 ## 配置
 
 ```toml
-[server_config]
+[log]
+path = "log/worker.log"
+level = "INFO"
+clear_on_start = true
+
+[service]
+addr = "127.0.0.1"
+port = 9007
+url = "http://127.0.0.1:9007"
+register_name = "jc-worker"
+
+[master]
+addr = "localhost"
+port = 8000
+ssl = true
+trust_ca = true
+base_path = "/api"
+
+[worker]
 node_id = "7f0d6c7a-0000-4000-8000-000000000001"
 tags = ["unix", "lighthouse"]
 script_dir = "script"
@@ -53,8 +71,8 @@ executor_path = "./jc-executor"
 runtime_dir = "runtime/jc"
 heartbeat_interval_ms = 5000
 
-[mq_config]
-mq_str = "amqp://commander:commander@127.0.0.1/job_center"
+[mq]
+connect_string = "amqp://commander:commander@127.0.0.1/job_center"
 queue_prefix = "job_center"
 
 [interpreters.default]

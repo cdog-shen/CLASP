@@ -45,13 +45,25 @@ CMDB 服务负责管理所有配置信息，供其他逻辑使用。
 配置文件的名称是 `cmdb_server.cfg`。
 
 ```toml
-[server_config]
-listen_addr = "127.0.0.1"
-listen_port = 9001
-log_path = "logs/cmdb.log"
-log_level = "INFO"
-clear_log = "True"
+[log]
+path = "logs/cmdb.log"
+level = "INFO"
+clear_on_start = true
 
-[db_config]
-db_str = "mysql://root:778631@127.0.0.1:3306/cmdb"
+[service]
+addr = "127.0.0.1"
+port = 9001
+workers = 2
+uuid = "xxx"
+register_name = "cmdb"
+
+[master]
+addr = "localhost"
+port = 8000
+ssl = true
+trust_ca = true
+base_path = "/api"
+
+[db]
+connect_string = "postgres://postgres:password@localhost:5432/watch_man"
 ```

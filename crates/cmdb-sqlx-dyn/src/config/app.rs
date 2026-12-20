@@ -1,25 +1,28 @@
 use actix_web::{ResponseError, error::InternalError, web};
 use log::info;
 use share_lib::{
-    data_structure::MailManErr,
-    err_mapping::MailManErrResponser,
-    log_info,
-    middleware::user_auth::{UserAuth, UserAuthConfig},
+    data_structure::MailManErr, err_mapping::MailManErrResponser, log_info,
+    middleware::user_auth::UserAuth,
 };
 
 use crate::{api::*, config::server::GLOBAL_CONFIG};
 
 fn user_auth() -> UserAuth {
     let config = GLOBAL_CONFIG.read().unwrap();
-    UserAuth::new(UserAuthConfig {
-        #[cfg(not(feature = "individual"))]
-        master_addr: config.master_addr.clone(),
-        #[cfg(not(feature = "individual"))]
-        master_port: config.master_port,
-        #[cfg(not(feature = "individual"))]
-        subsys_name: config.register_name.clone(),
-        subsys_uuid: config.subsys_uuid.clone(),
-    })
+    #[cfg(not(feature = "individual"))]
+    {
+        UserAuth::new_with_master(
+            config.master.clone(),
+            config.register_name.clone(),
+            config.subsys_uuid.clone(),
+        )
+    }
+    #[cfg(feature = "individual")]
+    {
+        UserAuth::new(share_lib::middleware::user_auth::UserAuthConfig {
+            subsys_uuid: config.subsys_uuid.clone(),
+        })
+    }
 }
 
 pub fn config_services(cfg: &mut web::ServiceConfig) {

@@ -162,26 +162,28 @@ Copy `yell_backend.template.toml` to `yell_backend.toml` in the working director
 and adjust it. Main options:
 
 ```toml
-[server_config]
-# Logging
-log_path = "logs/yell.log"
-log_level = "INFO"
-clear_log = "True"
-# Server params
-listen_addr = "127.0.0.1"
-listen_port = 9005
+[log]
+path = "logs/yell.log"
+level = "INFO"
+clear_on_start = true
+
+[service]
+addr = "127.0.0.1"
+port = 9005
 workers = 1
-# Instance registration (reported to watchman)
 uuid = "550e8400-e29b-41d4-a716-446655440000"
 register_name = "yell"
-master_addr = "127.0.0.1"
-master_port = 8000
-# CORS
 allowed_origin_list = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
-# Database
-[db_config]
-db_str = "postgres://postgres:password@localhost:5432/yell"
+[master]
+addr = "localhost"
+port = 8000
+ssl = true
+trust_ca = true
+base_path = "/api"
+
+[db]
+connect_string = "postgres://postgres:password@localhost:5432/yell"
 ```
 
 ### Database Migration

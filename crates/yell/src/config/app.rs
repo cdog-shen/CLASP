@@ -1,7 +1,7 @@
 use actix_web::web::{self};
 use log::info;
 use share_lib::log_info;
-use share_lib::middleware::user_auth::{UserAuth, UserAuthConfig};
+use share_lib::middleware::user_auth::UserAuth;
 
 use crate::api::*;
 use crate::config::server::GLOBAL_CONFIG;
@@ -9,16 +9,20 @@ use crate::config::server::GLOBAL_CONFIG;
 // 从全局配置构造统一鉴权中间件（individual 模式下无 master 字段，仅保留 uuid 比对）
 fn user_auth() -> UserAuth {
     let config = GLOBAL_CONFIG.read().unwrap();
-    UserAuth::new(UserAuthConfig {
-        #[cfg(not(feature = "individual"))]
-        master_addr: config.master_addr.clone(),
-        #[cfg(not(feature = "individual"))]
-        master_port: config.master_port,
-        // 回源自证用子系统名（individual 模式下无 master，编译期裁掉）
-        #[cfg(not(feature = "individual"))]
-        subsys_name: config.register_name.clone(),
-        subsys_uuid: config.subsys_uuid.clone(),
-    })
+    #[cfg(not(feature = "individual"))]
+    {
+        UserAuth::new_with_master(
+            config.master.clone(),
+            config.register_name.clone(),
+            config.subsys_uuid.clone(),
+        )
+    }
+    #[cfg(feature = "individual")]
+    {
+        UserAuth::new(share_lib::middleware::user_auth::UserAuthConfig {
+            subsys_uuid: config.subsys_uuid.clone(),
+        })
+    }
 }
 
 // 路由表人工排版：一行一个 service/resource，rustfmt 跳过本函数以保持布局

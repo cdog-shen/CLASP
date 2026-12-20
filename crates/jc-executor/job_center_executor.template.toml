@@ -1,5 +1,8 @@
-[server_config]
-log_path = "log/executor.log"
-log_level = "INFO"
+[log]
+path = "log/executor.log"
+level = "INFO"
+clear_on_start = false
+
+[executor]
 script_dir = "script"
 max_frame_bytes = 16777216

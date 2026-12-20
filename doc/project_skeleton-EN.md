@@ -22,7 +22,7 @@ Calls must flow in one direction only: `api` → `service` → `model`. Handlers
 
 ### The main.rs Startup Chain
 
-The startup order of `main()` is fixed: load config → `init_logger` → build the database pool (Diesel r2d2 or SQLx PgPool) → start `HttpServer`. See `crates/watchman/src/main.rs`:
+The startup order of `main()` is fixed: load config → `init_logger_with_clear` → build the database pool (Diesel r2d2 or SQLx PgPool) → start `HttpServer`. See `crates/watchman/src/main.rs`:
 
 ```rust
 // reload config
@@ -36,9 +36,10 @@ match server::GLOBAL_CONFIG.write().unwrap().reload() {
 }
 
 // init logger
-logger::init_logger(
+logger::init_logger_with_clear(
     &server::GLOBAL_CONFIG.read().unwrap().log_path,
     &server::GLOBAL_CONFIG.read().unwrap().log_level,
+    server::GLOBAL_CONFIG.read().unwrap().clear_on_start,
 );
 
 // init postgres connection pool
@@ -128,8 +129,8 @@ All atomic operations report errors through the MailMan system (`MailManErr::new
 Components such as middleware and schedulers cut across the `api` → `service` → `model` layers without belonging to any of them, but they must obey the same responsibility and IO-consolidation constraints:
 
 - **Auth middleware**: a cross-cutting layer outside the three layers; it must not carry business orchestration. Subsystem auth middleware has been consolidated into share-lib — the single source is `crates/share-lib/src/middleware/user_auth.rs` (`UserAuth`/`UserAuthConfig`, features `web` + `http`):
-  - **Config source and public routes**: share-lib does not hold any crate's `GLOBAL_CONFIG`; the caller injects a `UserAuthConfig` when constructing the middleware in `config/app.rs` — `master_addr`/`master_port` (origin-auth address, reusing the same config keys as refresh_master; the fields are compiled out in individual mode) and the local `subsys_uuid`. Public endpoints are registered outside the middleware, which only additionally passes OPTIONS preflights;
-  - **Bearer/uuid dual branch** (by `Authorization` header scheme, case-insensitive): `Bearer <jwt>` is the new direct-connection path — origin authentication via `POST /api/auth/verify` on watchman (carrying the local uuid as caller credential); upstream 401/403 are mapped through as-is, network failures/timeouts and any other non-2xx become 503, and on success the `uid` (i32) is written into the request extensions before passing through. `uuid <subsys_uuid>` is the legacy watchman-forwarded path — it is compared against the local config and passed (kept for the transition; delete this branch when the legacy link is retired);
+  - **Config source and public routes**: share-lib does not hold any crate's `GLOBAL_CONFIG`. Non-individual subsystems construct the middleware with `UserAuth::new_with_master`, injecting the shared `MasterConfig` (`[master]` fields `addr`/`port`/`ssl`/`trust_ca`/`base_path`), `register_name`, and the local `subsys_uuid`; refresh_master reuses the same configuration. cloud-api temporarily retains the legacy `UserAuthConfig` constructor. Public endpoints are registered outside the middleware, which only additionally passes OPTIONS preflights;
+  - **Bearer/uuid dual branch** (by `Authorization` header scheme, case-insensitive): `Bearer <jwt>` is the new direct-connection path — origin authentication via `POST {master.base_path}/auth/verify` on watchman (carrying the local uuid as caller credential); upstream 401/403 are mapped through as-is, network failures/timeouts and any other non-2xx become 503, and on success the `uid` (i32) is written into the request extensions before passing through. `uuid <subsys_uuid>` is the legacy watchman-forwarded path — it is compared against the local config and passed (kept for the transition; delete this branch when the legacy link is retired);
   - **`individual` conditional compilation**: with feature `individual` enabled, the origin-auth (Bearer) branch is compiled out and only the uuid-comparison branch remains, so a subsystem can run standalone without watchman; without `individual` and without feature `http`, compilation is rejected outright via `compile_error!`;
   - watchman is the authentication source and keeps its local `JwtAuth`/`WatchmanPermissionCheck`/`PermissionCheck` (which may call model directly for JWT parsing and permission queries); it does not adopt this middleware.
 - **Scheduler**: `jc-commander`'s `util/scheduler.rs` (a timing-wheel scheduler) is positioned as a standalone scheduler component that belongs to none of the three layers. It stays in `util/` rather than `infra/` precisely because it is a cross-cutting component, not an atomic operation. Its constraints match the orchestration layer's: DB calls must go through `model/`, and MQ calls must go through the `share_lib::infrastructure::mq_client` atomic module — inlining diesel or lapin code inside the scheduler is forbidden.

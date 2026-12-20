@@ -78,7 +78,7 @@ async fn hard_timeout_kills_the_process_group_and_recovers() {
     let executor_config = root.0.join("executor.toml");
     fs::write(
         &executor_config,
-        "[server_config]\nlog_path = 'executor.log'\nlog_level = 'INFO'\n",
+        "[log]\npath = 'executor.log'\nlevel = 'INFO'\nclear_on_start = false\n",
     )
     .unwrap();
 

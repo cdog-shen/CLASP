@@ -1,13 +1,13 @@
-[server_config]
-log_path = "log/fileagent.log"
-log_level = "DEBUG"
-clear_log = "True"
-listen_addr = "0.0.0.0"
-listen_port = 9004
-register_name = "file-agent"
-master_addr = "127.0.0.1"
-master_port = 8000
+[log]
+path = "log/fileagent.log"
+level = "DEBUG"
+clear_on_start = true
+
+[service]
+addr = "0.0.0.0"
+port = 9004
 workers = 8
+register_name = "file-agent"
 allowed_origin_list = ["http://localhost:3000", "http://127.0.0.1:3000"]
 # CORS 允许的请求方法（覆盖全仓库路由实际用到的方法 + OPTIONS 预检）
 allowed_methods = ["GET", "POST", "PATCH", "DELETE", "PUT", "OPTIONS"]
@@ -15,3 +15,10 @@ allowed_methods = ["GET", "POST", "PATCH", "DELETE", "PUT", "OPTIONS"]
 allowed_headers = ["Content-Type", "Authorization"]
 root = "./"
 file_size_limit = 0
+
+[master]
+addr = "localhost"
+port = 8000
+ssl = true
+trust_ca = true
+base_path = "/api"

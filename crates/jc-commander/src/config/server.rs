@@ -7,12 +7,15 @@ use std::{
 };
 use uuid::Uuid;
 
+#[cfg(not(feature = "individual"))]
+use share_lib::config::master::MasterConfig;
 use share_lib::{cfg_reader::read_config, data_structure::MailManErr};
 
 #[derive(Debug, Deserialize)]
 pub struct AllConfigs {
     pub log_path: String,
     pub log_level: String,
+    pub clear_on_start: bool,
 
     pub listen_addr: String,
     pub listen_port: u16,
@@ -27,9 +30,7 @@ pub struct AllConfigs {
     #[cfg(not(feature = "individual"))]
     pub register_name: String,
     #[cfg(not(feature = "individual"))]
-    pub master_addr: String,
-    #[cfg(not(feature = "individual"))]
-    pub master_port: u16,
+    pub master: MasterConfig,
 
     pub db_str: String,
 
@@ -42,6 +43,7 @@ impl AllConfigs {
         Self {
             log_path: String::new(),
             log_level: String::new(),
+            clear_on_start: false,
 
             listen_addr: String::new(),
             listen_port: 9001,
@@ -63,9 +65,7 @@ impl AllConfigs {
             #[cfg(not(feature = "individual"))]
             register_name: String::new(),
             #[cfg(not(feature = "individual"))]
-            master_addr: String::new(),
-            #[cfg(not(feature = "individual"))]
-            master_port: 8000,
+            master: MasterConfig::default(),
 
             db_str: String::new(),
 
@@ -77,28 +77,27 @@ impl AllConfigs {
     pub fn reload(&mut self) -> Result<u8, MailManErr<'static, String>> {
         let config = read_config(&mut CONFIG_FILE_HANDLE.lock().unwrap())?;
 
-        self.log_path = config["server_config"]["log_path"]
+        self.log_path = config["log"]["path"]
             .as_str()
-            .expect("Config path server_config:log_path (string) not found")
+            .expect("Config path log:path (string) not found")
             .to_string();
-        self.log_level = config["server_config"]["log_level"]
+        self.log_level = config["log"]["level"]
             .as_str()
-            .expect("Config path server_config:log_level (string) not found")
+            .expect("Config path log:level (string) not found")
             .to_string();
+        self.clear_on_start = config["log"]["clear_on_start"].as_bool().unwrap_or(false);
 
-        self.listen_addr = config["server_config"]["listen_addr"]
+        self.listen_addr = config["service"]["addr"]
             .as_str()
-            .expect("Config path server_config:listen_addr (string) not found")
+            .expect("Config path service:addr (string) not found")
             .to_string();
-        self.listen_port = config["server_config"]["listen_port"]
+        self.listen_port = config["service"]["port"]
             .as_u64()
-            .expect("Config path server_config:listen_port (u16) not found")
-            as u16;
-        self.workers = config["server_config"]["workers"]
+            .expect("Config path service:port (u16) not found") as u16;
+        self.workers = config["service"]["workers"]
             .as_u64()
-            .expect("Config path server_config:workers (u16) not found")
-            as u16;
-        self.allowed_origin_list = match &config["server_config"]["allowed_origin_list"] {
+            .expect("Config path service:workers (u16) not found") as u16;
+        self.allowed_origin_list = match &config["service"]["allowed_origin_list"] {
             Value::Array(vec) => vec
                 .iter()
                 .filter_map(|item| item.as_str())
@@ -108,7 +107,7 @@ impl AllConfigs {
                 MailManErr::new(
                     500,
                     "Config Missing",
-                    Some("Config path server_config:allowed_origin_list (Array[string]) not found, Using default".to_string()),
+                    Some("Config path service:allowed_origin_list (Array[string]) not found, Using default".to_string()),
                     0,
                 );
                 vec![
@@ -117,7 +116,7 @@ impl AllConfigs {
                 ]
             }
         };
-        self.allowed_methods = match &config["server_config"]["allowed_methods"] {
+        self.allowed_methods = match &config["service"]["allowed_methods"] {
             Value::Array(vec) => vec
                 .iter()
                 .filter_map(|item| item.as_str())
@@ -127,7 +126,7 @@ impl AllConfigs {
                 MailManErr::new(
                     500,
                     "Config Missing",
-                    Some("Config path server_config:allowed_methods (Array[string]) not found, Using default".to_string()),
+                    Some("Config path service:allowed_methods (Array[string]) not found, Using default".to_string()),
                     0,
                 );
                 vec![
@@ -140,7 +139,7 @@ impl AllConfigs {
                 ]
             }
         };
-        self.allowed_headers = match &config["server_config"]["allowed_headers"] {
+        self.allowed_headers = match &config["service"]["allowed_headers"] {
             Value::Array(vec) => vec
                 .iter()
                 .filter_map(|item| item.as_str())
@@ -150,7 +149,7 @@ impl AllConfigs {
                 MailManErr::new(
                     500,
                     "Config Missing",
-                    Some("Config path server_config:allowed_headers (Array[string]) not found, Using default".to_string()),
+                    Some("Config path service:allowed_headers (Array[string]) not found, Using default".to_string()),
                     0,
                 );
                 vec!["Content-Type".to_string(), "Authorization".to_string()]
@@ -158,14 +157,14 @@ impl AllConfigs {
         };
 
         let uuid = Uuid::new_v4().to_string();
-        self.subsys_uuid = config["server_config"]["uuid"]
+        self.subsys_uuid = config["service"]["uuid"]
             .as_str()
             .unwrap_or({
                 MailManErr::new(
                     500,
                     "Config Missing",
                     Some(
-                        "Config path server_config:uuid (string-uuid) not found, Using random"
+                        "Config path service:uuid (string-uuid) not found, Using random"
                             .to_string(),
                     ),
                     0,
@@ -177,33 +176,26 @@ impl AllConfigs {
         // individual 模式下无 watchman，主关注册名与地址配置编译期裁掉
         #[cfg(not(feature = "individual"))]
         {
-            self.register_name = config["server_config"]["register_name"]
+            self.register_name = config["service"]["register_name"]
                 .as_str()
-                .expect("Config path server_config:register_name (string) not found")
+                .expect("Config path service:register_name (string) not found")
                 .to_string();
 
-            self.master_addr = config["server_config"]["master_addr"]
-                .as_str()
-                .expect("Config path server_config:master_addr (string) not found")
-                .to_string();
-            self.master_port = config["server_config"]["master_port"]
-                .as_u64()
-                .expect("Config path server_config:master_port (u16) not found")
-                as u16;
+            self.master = MasterConfig::from_value(config.get("master"))?;
         }
 
-        self.db_str = config["db_config"]["db_str"]
+        self.db_str = config["db"]["connect_string"]
             .as_str()
-            .expect("Config path db_config:db_str (string) not found")
+            .expect("Config path db:connect_string (string) not found")
             .to_string();
 
-        self.mq_str = config["mq_config"]["mq_str"]
+        self.mq_str = config["mq"]["connect_string"]
             .as_str()
-            .expect("Config path mq_config:mq_str (string) not found")
+            .expect("Config path mq:connect_string (string) not found")
             .to_string();
-        self.mq_queue_prefix = config["mq_config"]["queue_prefix"]
+        self.mq_queue_prefix = config["mq"]["queue_prefix"]
             .as_str()
-            .expect("Config path mq_config:queue_prefix (string) not found")
+            .expect("Config path mq:queue_prefix (string) not found")
             .to_string();
 
         Ok(0)

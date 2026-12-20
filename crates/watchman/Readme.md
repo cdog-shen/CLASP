@@ -196,29 +196,23 @@ Subsystem permissions directly use `access_table.subsys_id = subsystem_table.id`
 Create `watchman.toml` in the project root:
 
 ```toml
-# Server configuration
-[server_config]
-# Logging
-log_path = "log/watchman.log"
-log_level = "DEBUG"
-clear_log = true
-# Server params
-listen_addr = "0.0.0.0"
-listen_port = 8000
+[log]
+path = "log/watchman.log"
+level = "DEBUG"
+clear_on_start = true
+
+[service]
+addr = "0.0.0.0"
+port = 8000
 workers = 2
-# CORS
-allowed_origin_list = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000"
-]
-# JWT secret
+allowed_origin_list = ["http://localhost:3000", "http://127.0.0.1:3000"]
 secret_key_path = "key/jwt_secret.key"
-# Database
-[db_config]
-db_str = "postgres://postgres:password@localhost:5432/watch_man"
+
+[db]
+connect_string = "postgres://postgres:password@localhost:5432/watch_man"
 
 # Optional; defaults to enabled = false when omitted
-[ldap_config]
+[ldap]
 enabled = false
 url = "ldaps://ldap.example.com:636"
 starttls = false

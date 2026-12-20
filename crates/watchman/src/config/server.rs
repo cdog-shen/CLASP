@@ -46,7 +46,7 @@ impl LdapConfig {
     fn from_value(value: Option<&Value>) -> Result<Self, MailManErr<'static, String>> {
         let config = match value {
             Some(value) => serde_json::from_value::<Self>(value.clone())
-                .map_err(|e| Self::invalid(format!("invalid ldap_config: {e}")))?,
+                .map_err(|e| Self::invalid(format!("invalid ldap: {e}")))?,
             None => Self::default(),
         };
         config.validate()?;
@@ -58,32 +58,28 @@ impl LdapConfig {
             return Ok(());
         }
         if !self.url.starts_with("ldap://") && !self.url.starts_with("ldaps://") {
-            return Err(Self::invalid(
-                "ldap_config:url must use ldap:// or ldaps://",
-            ));
+            return Err(Self::invalid("ldap:url must use ldap:// or ldaps://"));
         }
         if self.starttls && self.url.starts_with("ldaps://") {
             return Err(Self::invalid(
-                "ldap_config:starttls cannot be enabled with ldaps://",
+                "ldap:starttls cannot be enabled with ldaps://",
             ));
         }
         if self.search_base_dn.trim().is_empty() {
-            return Err(Self::invalid("ldap_config:search_base_dn is required"));
+            return Err(Self::invalid("ldap:search_base_dn is required"));
         }
         if self.user_filter.matches("{username}").count() != 1 {
             return Err(Self::invalid(
-                "ldap_config:user_filter must contain exactly one {username} placeholder",
+                "ldap:user_filter must contain exactly one {username} placeholder",
             ));
         }
         if self.search_bind_dn.trim().is_empty() && !self.search_bind_password.is_empty() {
             return Err(Self::invalid(
-                "ldap_config:search_bind_password requires search_bind_dn",
+                "ldap:search_bind_password requires search_bind_dn",
             ));
         }
         if self.connect_timeout_secs == 0 || self.operation_timeout_secs == 0 {
-            return Err(Self::invalid(
-                "ldap_config timeouts must be greater than zero",
-            ));
+            return Err(Self::invalid("ldap timeouts must be greater than zero"));
         }
         Ok(())
     }
@@ -93,6 +89,7 @@ impl LdapConfig {
 pub struct AllConfigs {
     pub log_path: String,
     pub log_level: String,
+    pub clear_on_start: bool,
 
     pub listen_addr: String,
     pub listen_port: u16,
@@ -114,6 +111,7 @@ impl AllConfigs {
         Self {
             log_path: String::new(),
             log_level: String::new(),
+            clear_on_start: false,
 
             listen_addr: String::new(),
             listen_port: 8000,
@@ -141,30 +139,29 @@ impl AllConfigs {
 
     pub fn reload(&mut self) -> Result<u8, MailManErr<'static, String>> {
         let config = read_config(&mut CONFIG_FILE_HANDLE.lock().unwrap())?;
-        let ldap = LdapConfig::from_value(config.get("ldap_config"))?;
+        let ldap = LdapConfig::from_value(config.get("ldap"))?;
 
-        self.log_path = config["server_config"]["log_path"]
+        self.log_path = config["log"]["path"]
             .as_str()
-            .expect("Config path server_config:log_path (string) not found")
+            .expect("Config path log:path (string) not found")
             .to_string();
-        self.log_level = config["server_config"]["log_level"]
+        self.log_level = config["log"]["level"]
             .as_str()
-            .expect("Config path server_config:log_level (string) not found")
+            .expect("Config path log:level (string) not found")
             .to_string();
+        self.clear_on_start = config["log"]["clear_on_start"].as_bool().unwrap_or(false);
 
-        self.listen_addr = config["server_config"]["listen_addr"]
+        self.listen_addr = config["service"]["addr"]
             .as_str()
-            .expect("Config path server_config:listen_addr (string) not found")
+            .expect("Config path service:addr (string) not found")
             .to_string();
-        self.listen_port = config["server_config"]["listen_port"]
+        self.listen_port = config["service"]["port"]
             .as_u64()
-            .expect("Config path server_config:listen_port (u16) not found")
-            as u16;
-        self.workers = config["server_config"]["workers"]
+            .expect("Config path service:port (u16) not found") as u16;
+        self.workers = config["service"]["workers"]
             .as_u64()
-            .expect("Config path server_config:workers (u16) not found")
-            as u16;
-        self.allowed_origin_list = match &config["server_config"]["allowed_origin_list"] {
+            .expect("Config path service:workers (u16) not found") as u16;
+        self.allowed_origin_list = match &config["service"]["allowed_origin_list"] {
             Value::Array(vec) => vec
                 .iter()
                 .filter_map(|item| item.as_str())
@@ -174,7 +171,10 @@ impl AllConfigs {
                 MailManErr::new(
                     500,
                     "Config Missing",
-                    Some("server_config:allowed_origin_list (Array[string]) not found, Using default".to_string()),
+                    Some(
+                        "service:allowed_origin_list (Array[string]) not found, Using default"
+                            .to_string(),
+                    ),
                     0,
                 );
                 vec![
@@ -183,7 +183,7 @@ impl AllConfigs {
                 ]
             }
         };
-        self.allowed_methods = match &config["server_config"]["allowed_methods"] {
+        self.allowed_methods = match &config["service"]["allowed_methods"] {
             Value::Array(vec) => vec
                 .iter()
                 .filter_map(|item| item.as_str())
@@ -193,7 +193,7 @@ impl AllConfigs {
                 MailManErr::new(
                     500,
                     "Config Missing",
-                    Some("Config path server_config:allowed_methods (Array[string]) not found, Using default".to_string()),
+                    Some("Config path service:allowed_methods (Array[string]) not found, Using default".to_string()),
                     0,
                 );
                 vec![
@@ -206,7 +206,7 @@ impl AllConfigs {
                 ]
             }
         };
-        self.allowed_headers = match &config["server_config"]["allowed_headers"] {
+        self.allowed_headers = match &config["service"]["allowed_headers"] {
             Value::Array(vec) => vec
                 .iter()
                 .filter_map(|item| item.as_str())
@@ -216,29 +216,29 @@ impl AllConfigs {
                 MailManErr::new(
                     500,
                     "Config Missing",
-                    Some("Config path server_config:allowed_headers (Array[string]) not found, Using default".to_string()),
+                    Some("Config path service:allowed_headers (Array[string]) not found, Using default".to_string()),
                     0,
                 );
                 vec!["Content-Type".to_string(), "Authorization".to_string()]
             }
         };
 
-        // self.pub_key_path = config["server_config"]["pub_key_path"]
+        // self.pub_key_path = config["service"]["pub_key_path"]
         //     .as_str()
-        //     .expect("Config path server_config:pub_key_path (string) not found")
+        //     .expect("Config path service:pub_key_path (string) not found")
         //     .to_string();
-        // self.pri_key_path = config["server_config"]["pri_key_path"]
+        // self.pri_key_path = config["service"]["pri_key_path"]
         //     .as_str()
-        //     .expect("Config path server_config:pri_key_path (string) not found")
+        //     .expect("Config path service:pri_key_path (string) not found")
         //     .to_string();
-        self.secret_key_path = config["server_config"]["secret_key_path"]
+        self.secret_key_path = config["service"]["secret_key_path"]
             .as_str()
-            .expect("Config path server_config:secret_key_path (string) not found, Using Empty")
+            .expect("Config path service:secret_key_path (string) not found, Using Empty")
             .to_string();
 
-        self.db_str = config["db_config"]["db_str"]
+        self.db_str = config["db"]["connect_string"]
             .as_str()
-            .expect("Config path db_config:db_str (string) not found")
+            .expect("Config path db:connect_string (string) not found")
             .to_string();
         self.ldap = ldap;
 

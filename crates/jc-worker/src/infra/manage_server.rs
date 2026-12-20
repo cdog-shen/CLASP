@@ -8,11 +8,8 @@ use actix_web::{App, HttpResponse, HttpServer, web};
 use chrono::Local;
 use serde::Deserialize;
 use share_lib::{
-    cfg_reader::read_config,
-    data_structure::MailManErr,
-    err_mapping::MailManErrResponser,
-    jc_protocol::*,
-    middleware::user_auth::{UserAuth, UserAuthConfig},
+    cfg_reader::read_config, data_structure::MailManErr, err_mapping::MailManErrResponser,
+    jc_protocol::*, middleware::user_auth::UserAuth,
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
@@ -41,12 +38,11 @@ pub async fn start(
         App::new()
             .app_data(web::Data::new(config.clone()))
             .app_data(web::Data::new(pools.clone()))
-            .wrap(UserAuth::new(UserAuthConfig {
-                master_addr: config.master_addr.clone(),
-                master_port: config.master_port,
-                subsys_name: config.register_name.clone(),
-                subsys_uuid: config.node_id.clone(),
-            }))
+            .wrap(UserAuth::new_with_master(
+                config.master.clone(),
+                config.register_name.clone(),
+                config.node_id.clone(),
+            ))
             .service(web::resource("/api/manage/inspect").route(web::get().to(inspect)))
     })
     .bind(&address)
@@ -154,7 +150,7 @@ async fn read_logs(config: &AllConfigs, lines: usize) -> Result<Vec<LogInspectio
     })?;
     let executor_config = read_config(&mut executor_log)
         .map_err(|error| format!("unable to read executor log config: {error:?}"))?;
-    if let Some(path) = executor_config["server_config"]["log_path"].as_str() {
+    if let Some(path) = executor_config["log"]["path"].as_str() {
         sources.push(PathBuf::from(path));
     }
     let mut logs = Vec::new();

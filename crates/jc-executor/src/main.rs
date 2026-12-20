@@ -86,16 +86,17 @@ async fn main() -> ExitCode {
         eprintln!("unable to load executor config: {error}");
         return ExitCode::FAILURE;
     }
-    let (log_path, log_level, configured_script_root, max_frame_bytes) = {
+    let (log_path, log_level, clear_on_start, configured_script_root, max_frame_bytes) = {
         let config = GLOBAL_CONFIG.lock().unwrap();
         (
             config.log_path.clone(),
             config.log_level.clone(),
+            config.clear_on_start,
             config.script_dir.clone(),
             config.max_frame_bytes,
         )
     };
-    logger::init_logger(&log_path, &log_level);
+    logger::init_logger_with_clear(&log_path, &log_level, clear_on_start);
     let script_root = args
         .script_root
         .clone()

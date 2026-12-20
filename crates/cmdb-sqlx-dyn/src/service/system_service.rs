@@ -15,16 +15,20 @@ pub fn reload_config() -> Result<MailManOk<'static, Value>, MailManErr<'static, 
 
 #[cfg(not(feature = "individual"))]
 pub fn refresh_master() -> Result<MailManOk<'static, Value>, MailManErr<'static, String>> {
-    let (base_url, register_name, subsys_uuid) = {
+    let (master, register_name, subsys_uuid) = {
         let config = server::GLOBAL_CONFIG.read().unwrap();
         (
-            format!("http://{}:{}/api", config.master_addr, config.master_port),
+            config.master.clone(),
             config.register_name.clone(),
             config.subsys_uuid.clone(),
         )
     };
 
-    match master_registry::refresh_master_registration(&base_url, &register_name, &subsys_uuid) {
+    match master_registry::refresh_master_registration_with_config(
+        &master,
+        &register_name,
+        &subsys_uuid,
+    ) {
         Ok(res_data) => Ok(MailManOk::new(
             200,
             "Master refreshed",

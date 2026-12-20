@@ -164,7 +164,7 @@ pub async fn new_user<'a>(
   属历史遗留，待逐步收敛为 `MailManErr` 错误返回；新代码禁止效仿。
 - **`config/server.rs` 的逐字段 `expect`**：如
   `crates/watchman/src/config/server.rs` 中
-  `.expect("Config path server_config:log_path (string) not found")` 等。
+  `.expect("Config path log:path (string) not found")` 等。
   因 `reload()` 同时服务启动期与 `/api/reload` 热重载（请求路径），严格说不完全符合
   第 3 节的边界划分，属待收敛项；现阶段维持现状。
 - **存量注释掉的代码**：`crates/watchman/src/main.rs`、

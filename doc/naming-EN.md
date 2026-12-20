@@ -128,18 +128,19 @@ starting a parallel scheme such as `ResponseOk` or `ApiResult` is forbidden.
 
 ## Config Key Naming
 
-Config keys in `*.template.toml` must use snake_case, e.g. `log_path`,
-`listen_addr`, `listen_port`, `allowed_origin_list` in
-`crates/watchman/watchman.template.toml`. Sections use the `[xxx_config]`
-form (`[server_config]`, `[db_config]`). New config keys must not use
-kebab-case or camelCase.
+Config keys in `*.template.toml` must use snake_case, e.g. `path`, `level`,
+`addr`, `port`, and `allowed_origin_list` in
+`crates/watchman/watchman.template.toml`. Use responsibility-based sections such
+as `[log]`, `[service]`, `[master]`, `[db]`, `[mq]`, and `[ldap]`. New config keys
+must not use kebab-case or camelCase. See `doc/config_design-EN.md` for the complete design and the
+temporary cloud-api exception.
 
 ✅
 
 ```toml
-[server_config]
-listen_addr = "0.0.0.0"
-listen_port = 8000
+[service]
+addr = "0.0.0.0"
+port = 8000
 ```
 
 ❌ `listenAddr`、`listen-addr`

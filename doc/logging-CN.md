@@ -9,9 +9,9 @@
 ## 日志设施
 
 facade 使用 `log` crate，实现是 share-lib 自研的 `ShareLogger`
-（`crates/share-lib/src/logger.rs`）。它持有一个 `Arc<Mutex<File>>` 以追加模式写日志文件，
-同时用 `println!` 同步输出到控制台；每条日志的格式为
-`{rfc3339 时间戳} - {LEVEL} - {target} - {msg}`（`crates/share-lib/src/logger.rs:53`）。
+（`crates/share-lib/src/logger.rs`）。它持有一个 `Arc<Mutex<File>>`，按
+`clear_on_start` 选择启动时截断或追加日志文件，同时用 `println!` 同步输出到控制台；
+每条日志的格式为 `{rfc3339 时间戳} - {LEVEL} - {target} - {msg}`。
 
 业务代码必须调用 share-lib 导出的宏，禁止直接使用 `println!`/`eprintln!` 记录业务日志：
 
@@ -45,23 +45,25 @@ println!("user {} login ok", username); // 绕过日志级别控制，无法落�
 
 ## 初始化
 
-每个二进制 crate 必须在 `main` 函数开头、完成配置加载之后调用
-`logger::init_logger(log_path, log_level)`，两个参数来自 `GLOBAL_CONFIG`。
-`init_logger` 内部完成 `log::set_boxed_logger` 与 `log::set_max_level`，
-只能调用一次（重复调用会 panic）。参考 `crates/watchman/src/main.rs:44-48`：
+每个使用新配置的二进制 crate 必须在 `main` 函数开头、完成配置加载之后调用
+`logger::init_logger_with_clear(log_path, log_level, clear_on_start)`，参数来自
+`GLOBAL_CONFIG`。该函数内部完成 `log::set_boxed_logger` 与 `log::set_max_level`，
+只能调用一次（重复调用会 panic）。cloud-api 暂保留 `init_logger` 追加模式入口。
+参考 `crates/watchman/src/main.rs`：
 
 ```rust
 // crates/watchman/src/main.rs
 // init logger
-logger::init_logger(
+logger::init_logger_with_clear(
     &server::GLOBAL_CONFIG.read().unwrap().log_path,
     &server::GLOBAL_CONFIG.read().unwrap().log_level,
+    server::GLOBAL_CONFIG.read().unwrap().clear_on_start,
 );
 ```
 
-`log_path` 与 `log_level` 在各 crate 的 `*.template.toml` 中配置，
-`log_level` 取值为 `ERROR` / `WARN` / `INFO` / `DEBUG`（其余值按 `Trace` 处理，
-见 `crates/share-lib/src/logger.rs:24-30`）。
+`[log].path`、`[log].level` 与 `[log].clear_on_start` 在各 crate 的
+`*.template.toml` 中配置。`level` 取值为 `ERROR` / `WARN` / `INFO` / `DEBUG`
+（其余值按 `Trace` 处理）。
 
 ## 级别约定
 
