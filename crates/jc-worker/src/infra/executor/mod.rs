@@ -82,6 +82,7 @@ impl ExecutorPool {
                 config: config.clone(),
                 interpreter: interpreter.clone(),
                 profile: profile.clone(),
+                slot: slot_index as u16,
                 generation: 1,
                 receiver,
                 healthy: healthy.clone(),
@@ -326,6 +327,7 @@ struct ExecutorActor {
     config: Arc<AllConfigs>,
     interpreter: String,
     profile: InterpreterConfig,
+    slot: u16,
     generation: u64,
     receiver: mpsc::Receiver<PoolCommand>,
     healthy: Arc<AtomicBool>,
@@ -367,6 +369,7 @@ impl ExecutorActor {
             &self.config,
             &self.interpreter,
             &self.profile,
+            self.slot,
             self.generation,
         )
         .await
@@ -400,6 +403,7 @@ impl ExecutorActor {
                     &self.config,
                     &self.interpreter,
                     &self.profile,
+                    self.slot,
                     self.generation,
                 )
                 .await

@@ -106,11 +106,12 @@ pub async fn spawn(
     config: &AllConfigs,
     interpreter: &str,
     profile: &InterpreterConfig,
+    slot: u16,
     generation: u64,
 ) -> Result<RunningExecutor, String> {
     let endpoint = format!(
-        r"\\.\pipe\{}-{}-{}-{}",
-        config.mq_queue_prefix, config.node_id, interpreter, generation
+        r"\\.\pipe\{}-{}-{}-{}-{}",
+        config.mq_queue_prefix, config.node_id, interpreter, slot, generation
     );
     let server = ServerOptions::new()
         .first_pipe_instance(true)
@@ -158,7 +159,10 @@ pub async fn spawn(
         .map_err(|error| format!("unable to spawn {}: {error}", executor.display()))?;
     spawn_log_tasks(
         &mut child,
-        format!("{}/{}/{}", config.node_id, interpreter, generation),
+        format!(
+            "{node}/{interpreter}/{slot}/{generation}",
+            node = config.node_id
+        ),
     );
     let process = child
         .raw_handle()

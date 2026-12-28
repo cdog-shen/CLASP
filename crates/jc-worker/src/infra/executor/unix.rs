@@ -37,6 +37,7 @@ pub async fn spawn(
     config: &AllConfigs,
     interpreter: &str,
     profile: &InterpreterConfig,
+    slot: u16,
     generation: u64,
 ) -> Result<RunningExecutor, String> {
     tokio::fs::create_dir_all(&config.runtime_dir)
@@ -46,8 +47,8 @@ pub async fn spawn(
         .await
         .map_err(|error| format!("unable to secure IPC runtime directory: {error}"))?;
     let endpoint = config.runtime_dir.join(format!(
-        "{}-{}-{}.sock",
-        config.node_id, interpreter, generation
+        "{}-{}-{}-{}.sock",
+        config.node_id, interpreter, slot, generation
     ));
     let _ = tokio::fs::remove_file(&endpoint).await;
     let listener = UnixListener::bind(&endpoint)
@@ -76,7 +77,10 @@ pub async fn spawn(
         .map_err(|error| format!("unable to spawn {}: {error}", executor.display()))?;
     spawn_log_tasks(
         &mut child,
-        format!("{}/{}/{}", config.node_id, interpreter, generation),
+        format!(
+            "{node}/{interpreter}/{slot}/{generation}",
+            node = config.node_id
+        ),
     );
     let accept = timeout(
         Duration::from_millis(config.executor_startup_timeout_ms),

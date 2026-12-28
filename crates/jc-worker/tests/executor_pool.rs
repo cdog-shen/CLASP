@@ -58,10 +58,7 @@ fn params(
     }
 }
 
-#[tokio::test]
-#[ignore = "requires uv and a built jc-executor binary"]
-async fn hard_timeout_kills_the_process_group_and_recovers() {
-    let root = TempDir::new();
+fn test_config(root: &TempDir, pool_size: u16) -> AllConfigs {
     let venv = root.0.join("venv");
     let status = Command::new("uv")
         .args([
@@ -78,23 +75,10 @@ async fn hard_timeout_kills_the_process_group_and_recovers() {
     let executor_config = root.0.join("executor.toml");
     fs::write(
         &executor_config,
-        "[log]\npath = 'executor.log'\nlevel = 'INFO'\nclear_on_start = false\n",
+        "[log]\npath = 'executor.log'\nlevel = 'INFO'\nclear_on_start = false\n\n[executor]\nscript_dir = 'script'\nmax_frame_bytes = 16777216\n",
     )
     .unwrap();
-
-    fs::create_dir_all(root.0.join("script/sample")).unwrap();
-    fs::write(
-        root.0.join("script/sample/sample_sleep.py"),
-        "import pathlib, subprocess, time\ndef run_task(params):\n    child = subprocess.Popen(['sleep', '30'])\n    pathlib.Path(params['pid_file']).write_text(str(child.pid))\n    time.sleep(30)\n    return {'code': 200, 'msg': 'unexpected', 'data': {}}\n",
-    )
-    .unwrap();
-    fs::write(
-        root.0.join("script/sample/sample_ok.py"),
-        "def run_task(params):\n    return {'code': 200, 'msg': 'ok', 'data': {'ok': True}}\n",
-    )
-    .unwrap();
-
-    let config = AllConfigs {
+    AllConfigs {
         node_id: "node".to_owned(),
         tags: BTreeSet::new(),
         script_dir: root.0.join("script"),
@@ -112,11 +96,61 @@ async fn hard_timeout_kills_the_process_group_and_recovers() {
                 executable: None,
                 executor_binary: None,
                 requirements: None,
-                pool_size: 1,
+                pool_size,
             },
         )]),
         ..AllConfigs::default()
-    };
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires uv and a built jc-executor binary"]
+async fn pool_slots_use_distinct_endpoints_and_execute_concurrently() {
+    let root = TempDir::new();
+    fs::create_dir_all(root.0.join("script/sample")).unwrap();
+    fs::write(
+        root.0.join("script/sample/sample_ok.py"),
+        "def run_task(params):\n    return {'code': 200, 'msg': 'ok', 'data': {'ok': True}}\n",
+    )
+    .unwrap();
+    let pools = ExecutorPools::start(Arc::new(test_config(&root, 2)))
+        .await
+        .unwrap();
+    let processes = pools.processes();
+    assert_eq!(processes.len(), 2);
+    assert!(processes.iter().all(|process| process.state == "ready"));
+    let endpoints = processes
+        .iter()
+        .map(|process| process.endpoint.clone())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(endpoints.len(), 2);
+
+    let (first, second) = tokio::join!(
+        pools.execute(params("first", "sample_ok", 2_000, json!({}))),
+        pools.execute(params("second", "sample_ok", 2_000, json!({})))
+    );
+    assert_eq!(first.unwrap().outcome, RunOutcome::Success);
+    assert_eq!(second.unwrap().outcome, RunOutcome::Success);
+    pools.shutdown().await;
+}
+
+#[tokio::test]
+#[ignore = "requires uv and a built jc-executor binary"]
+async fn hard_timeout_kills_the_process_group_and_recovers() {
+    let root = TempDir::new();
+    fs::create_dir_all(root.0.join("script/sample")).unwrap();
+    fs::write(
+        root.0.join("script/sample/sample_sleep.py"),
+        "import pathlib, subprocess, time\ndef run_task(params):\n    child = subprocess.Popen(['sleep', '30'])\n    pathlib.Path(params['pid_file']).write_text(str(child.pid))\n    time.sleep(30)\n    return {'code': 200, 'msg': 'unexpected', 'data': {}}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.0.join("script/sample/sample_ok.py"),
+        "def run_task(params):\n    return {'code': 200, 'msg': 'ok', 'data': {'ok': True}}\n",
+    )
+    .unwrap();
+
+    let config = test_config(&root, 1);
     let pools = ExecutorPools::start(Arc::new(config)).await.unwrap();
     let processes = pools.processes();
     assert_eq!(processes.len(), 1);
