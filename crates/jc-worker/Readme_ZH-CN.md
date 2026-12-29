@@ -85,6 +85,87 @@ requirements = "script/requirements.lock"
 
 Worker 为每个 Executor 子进程设置 `PYTHONEXECUTABLE` 和 `VIRTUAL_ENV`，清除 `PYTHONHOME`。CPython 根据可执行文件路径自动发现 `pyvenv.cfg` 和 site-packages；不启动 venv 的 python 进程，也不手工拼接 prefix。
 
+### 使用 venv 时的运行环境变量与启动脚本
+
+内嵌 CPython 的 `jc-executor` 在 Linux 上动态链接 `libpythonX.Y.so`，系统在加载二进制时就会解析该共享库，早于 `main`、CPython 初始化和 venv 发现。因此仅配置 `[interpreters.<name>].home` 或 `VIRTUAL_ENV` 不能让动态链接器找到 `libpythonX.Y.so.1.0`；`LD_LIBRARY_PATH` 必须指向**基础解释器的 `lib` 目录**（可用 `pyvenv.cfg` 的 `home` 或 `find` 定位 `libpythonX.Y.so.1.0`），通常不是 `<venv>/lib`。
+
+只要涉及 venv 环境，推荐通过一个启动脚本注入环境变量后再启动 Worker，而不是直接在交互终端裸跑 `./jc-worker`。脚本至少要 `export` 以下三个变量：
+
+| 变量 | 要求与作用 |
+|---|---|
+| `LD_LIBRARY_PATH` | 在原值前 prepend `libpythonX.Y.so.1.0` 所在目录，保留系统原有的搜索路径；可用 `LD_LIBRARY_PATH=<目录> ldd ./jc-executor` 确认没有 `not found`。 |
+| `OP_USERNAME` | 业务脚本访问 Watchman / CMDB 时的登录用户名。`util.auth` 优先使用已有的 `WATCHMAN_JWT`；没有 token 或需要重新登录时使用 `OP_USERNAME` + `OP_PASSWD`，两个都必须非空。 |
+| `OP_PASSWD` | 与 `OP_USERNAME` 配对的密码。只通过受保护的运行环境注入，不写入 TOML、业务脚本或版本库。 |
+
+示例 `/opt/clasp/start_jc_worker.sh`：
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+# job_center_worker.toml 所在目录，相对路径配置以此为基准
+cd /opt/clasp
+
+# 指向包含 libpython3.13.so.1.0 的基础 Python lib 目录（不是 venv 的 lib）。
+# ${VAR:+...} 在原变量为空时不追加多余的冒号（空路径段会被当作当前目录）。
+export LD_LIBRARY_PATH="/path/to/python3.13/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# 业务脚本获取 token 用的 Watchman 地址（示例：端口 18000 的直连 Watchman）。
+export WATCHMAN_HOST="127.0.0.1"
+export WATCHMAN_PORT="18000"
+export WATCHMAN_SSL="disable"
+export WATCHMAN_VERIFY="enable"
+export WATCHMAN_API_ROOT=""
+# 可选的预设 token；不设置则使用 OP_USERNAME / OP_PASSWD 登录并在 401 时重新登录。
+# export WATCHMAN_JWT=""
+
+export OP_USERNAME="replace-with-username"
+export OP_PASSWD="replace-with-password"
+
+exec ./jc-worker
+```
+
+使用时注意：
+
+- 给脚本最小权限并限制属主，例如 `chmod 700 /opt/clasp/start_jc_worker.sh`，不要把填入真实密码的脚本提交到 Git。环境变量对 root 及同 uid 进程可通过 `/proc/<pid>/environ` 读取，凭据账号应遵循最小权限原则。
+- Worker 拉起的 Executor 子进程默认继承 Worker 的环境变量；Worker 只会覆盖 `PYTHONEXECUTABLE`、`VIRTUAL_ENV`、`PYTHONNOUSERSITE` 和 `PATH`、清除 `PYTHONHOME`，不会清除 `LD_LIBRARY_PATH`、`OP_USERNAME` 或 `OP_PASSWD`。因此上述变量会传递到所有当前及后续重建的 Executor 进程。
+- 必须在**启动 Worker 之前**设置变量；Worker 已在运行时再在别的终端 `export` 不会影响它。若调用 `build/start.sh`，也要先 `export` 再执行脚本，其中的 `nohup` 会继承调用者环境。
+- `exec ./jc-worker` 用 Worker 进程替换脚本 shell，使 systemd/supervisor 的信号直接发给 Worker；同时先 `cd` 到配置所在目录，避免 `script_dir`、`runtime_dir` 等相对路径随启动位置漂移。若由 systemd 托管，将 unit 指向该脚本即可：
+
+  ```ini
+  [Service]
+  WorkingDirectory=/opt/clasp
+  ExecStart=/opt/clasp/start_jc_worker.sh
+  ```
+
+### `WATCHMAN_*` 环境变量配置
+
+`job_center_worker.toml` 里的 `[master]` 和业务脚本的环境变量是**两套独立配置**：`[master]` 供 Worker Rust 代码使用（如管理接口鉴权），而 `script/util/auth.py` 等 Python 脚本只读环境变量，改 TOML 的 `[master]` 不会改变脚本登录 Watchman 的地址。
+
+`util/auth.py` 按下面的公式拼接登录地址：
+
+```text
+{当 WATCHMAN_SSL == "enable" 时为 https，否则为 http}://{WATCHMAN_HOST}:{WATCHMAN_PORT}{WATCHMAN_API_ROOT}/api/auth/login
+```
+
+| 变量 | 代码默认值 | 含义与易错点 |
+|---|---|---|
+| `WATCHMAN_HOST` | `127.0.0.1` | Watchman 或反代的域名 / IP，**不要带** `http://`、端口或路径（协议和 `:端口` 由脚本拼接）。 |
+| `WATCHMAN_PORT` | `8000` | Watchman 或反代端口，字符串形式，如 `"18000"`。 |
+| `WATCHMAN_SSL` | `"disable"` | 设为 `"enable"`（不区分大小写）时使用 `https`；其他值一律使用 `http`。 |
+| `WATCHMAN_API_ROOT` | `"/km/watchman"` | `/api/auth/login` **前面**的路径前缀。直连 Watchman（无反代前缀）时设为空字符串 `""`，**不要**设成 `"/"`；末尾**不要带 `/`**，也不要多写 `/api`（脚本自己会拼 `/api/auth/login`），否则会出现 `//api/auth/login` 或 `/api/api/auth/login` 这类错误路径。 |
+| `WATCHMAN_VERIFY` | `util/auth.py` 中为 `"enable"` | 控制登录请求的 TLS 证书校验：`"enable"` 校验证书，`"disable"` 关闭校验（仅限自签名调试场景）。建议启动脚本里显式写出：旧版 `util/cloud_api.py` 也读取该变量但默认值是 `"disable"`，不统一设置会导致两个模块的证书校验行为不一致。 |
+| `WATCHMAN_JWT` | 未设置 | 可选的预设 token（裸 JWT 或 `Bearer ...` 格式均可）。非空时优先于 `OP_USERNAME`/`OP_PASSWD`。通常建议留空，让脚本用账号密码自动登录并在 401 时重登；注意 `util/auth.py` 会把登录后的 token 缓存在 Executor 进程环境内，直到刷新才清除。 |
+
+两种常见配法：
+
+| 场景 | 推荐值 | 最终 `LOGIN_URL` |
+|---|---|---|
+| 直连本机端口 `18000` 的 Watchman | `WATCHMAN_HOST="127.0.0.1"`、`WATCHMAN_PORT="18000"`、`WATCHMAN_SSL="disable"`、`WATCHMAN_API_ROOT=""` | `http://127.0.0.1:18000/api/auth/login` |
+| 走 `/km/watchman` 反代前缀 | `WATCHMAN_HOST="<反代主机>"`、`WATCHMAN_PORT="<反代端口>"`、`WATCHMAN_SSL` 按入口协议设 `"enable"` 或 `"disable"`、`WATCHMAN_API_ROOT="/km/watchman"` | `{scheme}://{host}:{port}/km/watchman/api/auth/login` |
+
+`WATCHMAN_*` 变量负责提供**登录 token**（以及旧版 `util/cloud_api.py` 代理调用使用的 URL），并不决定 CMDB 业务接口地址：`util/cmdb.py` 的请求发往 `CMDB_API_ROOT`（默认 `http://127.0.0.1:9006/api`）。如果 CMDB 不在本机默认端口，还需单独核对 `CMDB_*` 配置。
+
 同一 PyO3 二进制只能使用其构建时链接的 CPython ABI。不同 minor version 必须分别构建，并通过 `executor_binary` 指定，例如：
 
 ```toml
